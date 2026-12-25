@@ -162,7 +162,8 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--card2
 <div class="grp"><div class="r"><span>오늘 루틴 바꾸기<small>바꾸면 오늘 기록이 초기화돼요</small></span><button class="sw" id="swap"></button></div></div>
 <div class="lbl">기록 백업</div>
 <div class="grp"><div class="r"><span>기록 내보내기<small id="bkL"></small></span><button class="sw" id="exp">내보내기</button></div>
-<div class="r"><span>기록 가져오기<small>지금 기록은 지우지 않고 합쳐요</small></span><button class="sw" id="imp">가져오기</button><input type="file" id="impF" accept=".json,application/json" aria-label="백업 파일" hidden></div></div>
+<div class="r"><span>기록 가져오기<small>지금 기록은 지우지 않고 합쳐요</small></span><button class="sw" id="imp">가져오기</button><input type="file" id="impF" accept=".json,application/json" aria-label="백업 파일" hidden></div>
+<div class="r" style="flex-wrap:wrap"><span>붙여 넣어 가져오기<small>복사한 기록을 아래 칸에 붙여 넣으세요</small></span><button class="sw" id="impP">가져오기</button><textarea id="impT" rows="3" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="복사한 기록" placeholder="여기를 길게 눌러 붙여넣기" style="flex:1 0 100%;font:inherit;color:var(--ink);background:var(--card2);border:0;border-radius:10px;padding:10px"></textarea></div></div>
 <p class="note" id="bkM" role="status"></p>
 </div>
 
@@ -497,12 +498,14 @@ async function exportBk(){const name='운동기록-백업-'+today()+'.json',f=ne
     put(BK,Date.now());renderBk();$('bkM').textContent='기록을 내보냈어요'}catch(e){if(e.name!=='AbortError'){tab('S');$('bkM').textContent='내보내지 못했어요. 다시 시도해 주세요'}}}
 $('exp').addEventListener('click',exportBk);$('bkGo').addEventListener('click',exportBk);
 $('imp').addEventListener('click',()=>$('impF').click());
-$('impF').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;let b=null;try{b=JSON.parse(await f.text())}catch(_){}
-  if(!checkBackup(b)){$('bkM').textContent='이 앱의 백업 파일이 아니에요. 지금 기록은 그대로예요';return}
+$('impF').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(f)importText(await f.text())});
+$('impP').addEventListener('click',()=>{const x=$('impT').value;if(!x.trim()){$('bkM').textContent='복사한 기록을 먼저 붙여 넣어 주세요';return}if(importText(x))$('impT').value=''});
+function importText(x){let b=null;try{b=JSON.parse(x.slice(x.indexOf('{'),x.lastIndexOf('}')+1))}catch(_){}
+  if(!checkBackup(b)){$('bkM').textContent='이 앱의 기록이 아니거나 일부가 빠졌어요. 지금 기록은 그대로예요';return false}
   const oS=S,oH=H;try{const m=mergeBackup(S,H,b);S=m.S;H=m.H;render();renderH();renderG();renderS();
     if(!put(HK,H)&&!ready)throw 0;save();if(db&&ready)H.forEach(h=>col.doc(h.id).set(h).catch(()=>{}));
-    $('bkM').textContent=m.added?m.added+'개 기록을 가져왔어요':'새로 가져올 기록이 없어요'}
-  catch(_){S=oS;H=oH;put(HK,H);render();renderS();$('bkM').textContent='가져오지 못했어요. 지금 기록은 그대로예요'}});
+    $('bkM').textContent=m.added?m.added+'개 기록을 가져왔어요':'새로 가져올 기록이 없어요';return true}
+  catch(_){S=oS;H=oH;put(HK,H);render();renderS();$('bkM').textContent='가져오지 못했어요. 지금 기록은 그대로예요';return false}}
 
 render();
 if(!window.claude){navigator.storage?.persist?.().catch(()=>{});if(location.protocol!=='file:')navigator.serviceWorker?.register('sw.js').catch(()=>{})}
