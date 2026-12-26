@@ -121,6 +121,8 @@ html.day .tabs button,html.night .tabs button{color:#ffffffb8}html.day .tabs but
 .cg .dd.t{box-shadow:inset 0 0 0 1.5px var(--ac)}
 .cg .dd i{width:6px;height:6px;border-radius:50%;display:block}
 .cg .ds{display:flex;gap:3px}
+.toc{margin-left:auto;min-height:40px;padding:0 12px;border-radius:10px;background:var(--card2);font-size:13px;font-weight:700}
+.toc[data-arm]{background:var(--C);color:#fff}
 .cg .dd.h{font-weight:700}
 .cg .dd.h i{width:7px;height:7px}
 .cs{display:flex;gap:10px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;color:var(--mute)}
@@ -308,6 +310,15 @@ function mergeBackup(S,H,b){const ids=new Set(H.map(h=>h.id)),add=b.hist.filter(
   const st=newer?{...b.state,cur:busy?S.cur:b.state.cur}:{...S},a=S.custom||[],c=b.state.custom||[],other=newer?a:c;
   st.custom=[...(newer?c:a)];other.forEach(x=>{if(!st.custom.some(y=>y.id===x.id))st.custom.push(x)});
   return{S:st,H:[...H,...add],added:add.length}}
+// the newest A/B record, the only one whose effect on weights and order can still be undone
+function lastAB(H){return H.filter(h=>h.r!=='C').reduce((m,h)=>!m||h.date>m.date||(h.date===m.date&&h.id>m.id)?h:m,null)}
+// turn that record into a C record and undo what finishing it did, but keep weights edited in settings since
+function toC(S,H,h,inc){const w={...S.w},fails={...S.fails},dup=H.find(x=>x.r==='C'&&x.date===h.date);
+  h.res.forEach(([k,was,ok])=>{const low=Math.max(20,Math.floor(was*.9/2.5)*2.5);
+    if(ok){if(w[k]===was+inc[k])w[k]=was}else if(fails[k]>0)fails[k]--;else if(w[k]===low){w[k]=was;fails[k]=2}});
+  const ex=[...(dup?.ex||[]),...h.ex],n={...h,r:'C',res:[],ex,dur:(h.dur||0)+(dup?.dur||0),vol:(h.vol||0)+(dup?.vol||0)};
+  const busy=S.cur&&S.cur.ex&&(S.cur.r==='C'||S.cur.ex.some(e=>e.sets.some(s=>s.done)));
+  return{S:{...S,w,fails,next:h.r,cur:busy?S.cur:null,tmpl:{...S.tmpl,C:[...new Set(ex.filter(e=>!e.main).map(e=>e.id))]}},H:[...H.filter(x=>x!==h&&x!==dup),n],n,dup}}
 // backup:end
 
 function save(){
@@ -379,11 +390,16 @@ function renderH(){renderCal();renderBk();
   if(c&&c.ex&&c.ex.some(e=>e.sets.some(s=>s.done))){const ls=c.ex.map(exLine).filter(Boolean);
     live=`<div class="hc" style="box-shadow:inset 0 0 0 2px var(--ac)"><div class="hh"><span class="bd" style="background:${R[c.r].c}">${c.r}</span><span class="dt">${esc(fmtD(c.date))}</span><span class="lv">진행 중</span></div>
     <div class="hm"><span>${c.start?mmss((Date.now()-c.start)/1000):''}</span><span>볼륨 ${Math.round(vol(c.ex)).toLocaleString()}kg</span></div>${ls.map(l=>`<div class="hl"><span>${esc(l[0])}</span><span>${esc(l[1])}</span></div>`).join('')}</div>`}
-  $('hist').innerHTML=live+all.map(h=>{let body='';
+  const lab=lastAB(H);$('hist').innerHTML=live+all.map(h=>{let body='';
     if(h.ex)body=h.ex.map(e=>{const l=exLine(Object.assign({},e));if(!l)return'';const ok=e.main?(h.res||[]).find(x=>x[0]===e.id):null;return `<div class="hl"><span>${esc(e.n||l[0])}${ok?` <span class="${ok[2]?'ok':'no'}">${ok[2]?'✓':'✕'}</span>`:''}</span><span>${esc(l[1])}</span></div>`}).join('');
     else body=h.res.map(x=>`<div class="hl"><span>${esc(info(x[0]).n)} <span class="${x[2]?'ok':'no'}">${x[2]?'✓':'✕'}</span></span><span>${x[1]}kg × 5 × 5</span></div>`).join('')+(h.acc?`<div class="hl"><span>보조</span><span>${esc(h.acc)}</span></div>`:'');
-    return `<div class="hc" id="d-${esc(h.date)}"><div class="hh"><span class="bd" style="background:${R[h.r].c}">${h.r}</span><span class="dt">${esc(fmtD(h.date))}</span></div>${h.dur||h.vol?`<div class="hm">${h.dur?`<span>${mmss(h.dur)}</span>`:''}${h.vol?`<span>볼륨 ${h.vol.toLocaleString()}kg</span>`:''}</div>`:'<div style="height:8px"></div>'}${body}</div>`}).join('');
+    return `<div class="hc" id="d-${esc(h.date)}"><div class="hh"><span class="bd" style="background:${R[h.r].c}">${h.r}</span><span class="dt">${esc(fmtD(h.date))}</span>${h===lab&&h.ex&&!h.res.some(x=>x[2])?`<button class="toc" data-toc="${esc(h.id)}">C로 바꾸기</button>`:''}</div>${h.dur||h.vol?`<div class="hm">${h.dur?`<span>${mmss(h.dur)}</span>`:''}${h.vol?`<span>볼륨 ${h.vol.toLocaleString()}kg</span>`:''}</div>`:'<div style="height:8px"></div>'}${body}</div>`}).join('');
 }
+$('hist').addEventListener('click',e=>{const b=e.target.closest('[data-toc]');if(!b)return;
+  if(!b.dataset.arm){b.dataset.arm=1;b.textContent='한 번 더 누르면 바뀌어요';return}
+  const h=H.find(x=>x.id===b.dataset.toc);if(!h)return;const m=toC(S,H,h,MAIN);
+  if(!put(HK,m.H)&&!ready){b.textContent='저장하지 못했어요';delete b.dataset.arm;return}
+  S=m.S;H=m.H;save();if(db&&ready){flush();col.doc(m.n.id).set(m.n).catch(()=>{});if(m.dup)col.doc(m.dup.id).delete().catch(()=>{})}renderH()});
 // normalized sessions (oldest first)
 function sessions(){const seen=new Set(),out=[];H.forEach(h=>{const k=h.date+h.r+JSON.stringify(h.res);if(seen.has(k))return;seen.add(k);const it={};
   if(h.ex)h.ex.forEach(e=>{const d=e.sets.filter(x=>x.done&&x.w!==''&&x.w!=null);if(d.length)it[e.id]={w:Math.max(it[e.id]?.w||0,...d.map(x=>+x.w||0)),n:e.n||info(e.id).n}});
